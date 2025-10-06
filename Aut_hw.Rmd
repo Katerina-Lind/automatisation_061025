@@ -1,0 +1,759 @@
+---
+title: "automatization_notebook"
+author: "Katerina Lind"
+date: "`r Sys.Date()`"
+output:
+  word_document:
+    toc: true
+    toc_depth: 3
+---
+<!-- укажите имя автора -->
+<!-- добавьте оглавление -->
+<!-- при желании создайте референсный документ, где вы настроите стили -->
+
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = F, message = F, warning = F, error = F)
+
+library(flextable)
+library(tidyverse)
+library(readxl)
+library(purrr)
+library(knitr)
+library(summarytools)
+
+```
+\newpage 
+
+Рекомендуем выполнять задание в tidy-стиле. Прекрасная книга о возможностях метапакета `tidyverse` доступна по ссылке: https://r4ds.hadley.nz/.
+
+В данном задании вы будете использовать датасеты `dm.csv`, `vs.csv` и `lb.xlsx`, которые демонстрируют, в каком виде собираются данные, полученные в ходе клинического исследования, по международным стандартам (подробно о стандартах CDISC вы узнаете на программе позже). Некоторые значения в данных были заменены на пропущенные. Оригинальные версии доступны в пакете `pharmaversesdtm`. 
+
+# 1. Чтение и очистка данных
+## 1.1. DM (Demographics)
+
+
+1) Загрузите датасет `dm.csv`;
+
+2) Это датасет в широком формате: на каждого субъекта должна приходиться только одна строка. Если это не так, попробуйте понять в чём проблема и как это исправить;
+
+```{r read_data, echo=F}
+
+dm <- read.csv("data/raw/dm.csv", sep = ",", header = T)
+
+dm %>%
+  count(SUBJID) %>%
+  filter(n > 1) %>%
+  summarise(n_duplicates = n())
+
+
+dm <- distinct(dm)
+
+```
+
+**Ответ:** В данном датасете имеется 30 дубликатов, были сохранены только оригинальные строки, повторяющиеся наблюдения могут быть удалены без потери информации. В итоговом датасете сохранены только оригинальные наблюдения (306 пациентов).
+
+<br>
+<br>
+<br>
+
+
+3) Сколько человек в каждой группе терапии (`ACTARM`)?
+
+4) Выберите переменные `USUBJID`, `AGE`, `SEX`, `RACE`, `ETHNIC`, `ACTARM`;
+
+5) Выберите группы терапии в соответствии с номером вашей команды *(файл "Задания для команд.pdf")*;
+
+6) Отфильтруйте субъектов с отсутствующим значением возраста;
+
+7) Как функция `filter()` поступает с пропущенными значениями?
+
+8) Назовите полученный датасет `dm`.
+
+
+Количество человек в каждой группе рандомизации:
+```{r, echo=F}
+
+dm %>%
+  count(ACTARM, .drop = FALSE) %>%
+  knitr::kable(col.names = c("Группа рандомизации", "Количество участников"))
+
+dm <- dm %>%
+  filter (ACTARM %in% c("Xanomeline Low Dose", "Placebo"),  
+                !is.na(AGE)) %>% 
+  select(USUBJID, AGE, SEX, RACE, ETHNIC, ACTARM)
+
+dm %>%
+    summarise(
+    n = n(),
+    n_na = sum(is.na(AGE)),
+    min = min(AGE, na.rm = TRUE),
+    q1 = quantile(AGE, .25, na.rm = TRUE),
+    median = median(AGE, na.rm = TRUE),
+    mean = mean(AGE, na.rm = TRUE),
+    q3 = quantile(AGE, .75, na.rm = TRUE),
+    max = max(AGE, na.rm = TRUE)
+  )
+
+
+dm <- dm %>%
+  filter(AGE != 300)
+
+
+```
+
+**Ответ:** filter (условие) сохраняет наблюдения, котрые удовлетворяют условие, остальные наблюдения удаляются.
+После выбора групп терапии (Плацебо и Низкая Доза  KarXT) и исключения пациентов без возраста, в датасете осталось 172 наблюдения.
+
+<br>
+<br>
+<br>
+
+## 1.2. VS (Vital Signs)
+
+1) Загрузите датасет vs.csv;
+
+2) Данные в длинном формате. Каково минимальное и максимальное количество
+наблюдений (строк) на одного субъекта?
+
+Минимальное и максимальное количество строк на субъекта:
+```{r, echo=F}
+# reading in the data
+vs <- read.csv("data/raw/vs.csv", sep = ",", header = T)
+
+
+vs %>%
+  count(USUBJID) %>%
+  summarise(
+    `Минимальное количество строк` = min(n),
+    `Максимальное количество строк` = max(n)
+  ) %>%
+  knitr::kable()
+
+
+
+```
+
+**Ответ:** минимальное кол-во строк на пациента 33, максимальное 152
+
+<br>
+<br>
+<br>
+
+3) На каких визитах определялся рост и вес пациентов?
+
+4) Выберите наблюдения со значением роста (Height) и веса (Weight) на визите 1 (`VISITNUM`)
+
+5) Необходимо перевести датасет в широкий формат (чтобы на одного человека приходилось одно наблюдение), ожидаются только следующие переменные: `USUBJID`, `V1_HEIGHT`, `V1_WEIGHT`
+
+6) Назовите полученный датасет `vs`
+
+Визиты, на которых измерялись вес и рост пациентов:
+```{r, echo=F}
+
+vs %>%
+  filter(VSTESTCD == "WEIGHT") %>%
+  count(VISITNUM)
+
+
+vs %>%
+  filter(VSTESTCD == "HEIGHT") %>%
+  count(VISITNUM)
+
+
+vs <- vs %>%
+  filter(VISITNUM == 1, VSTESTCD %in% c("HEIGHT", "WEIGHT"))
+
+
+vs <- vs %>%
+  pivot_wider(
+    id_cols = USUBJID,
+    names_from = VSTESTCD,
+    values_from = VSORRES  
+  ) %>%
+  rename(
+    V1_HEIGHT = HEIGHT,
+    V1_WEIGHT = WEIGHT
+  )
+
+```
+
+***Ответ*** Рост измерялся только на первом визите, тогда как вес измерялся на всех визитах, кроме 6-го (на 6-ом визите только у одного участника измерили вес).
+
+<br>
+<br>
+<br>
+
+## 1.3. LB (Laboratory Test Results)
+
+1) Загрузите датасет lb.xlsx;
+
+2) Выберите показатель (`LBTEST`) в соответствии с номером вашей команды *(файл "Задания для команд.pdf")*;
+
+3) Отфильтруйте все наблюдения, где номер визита (`VISITNUM`) является нецелым числом;
+
+4) Выберите только первые 3 визита (`VISITNUM`) из оставшихся;
+
+5) Необходимо перевести датасет в широкий формат, ожидаются только следующие переменные: `USUBJID`, `V._ваш показатель`, `V._ваш показатель`, `V._ваш показатель` **(Например, если показатель `Basophils`: `USUBJID`, `V5_BASO`, `V7_BASO`, `V8_BASO`);**
+
+6) Назовите полученный датасет `lb`.
+
+```{r}
+
+lb <- read_excel("data/raw/lb.xlsx")
+#glimpse(lb)
+
+lb <- lb %>% 
+  mutate(VISITNUM = as.numeric(VISITNUM)) %>% 
+    select(USUBJID, VISITNUM, LBTEST, LBORRES) %>% 
+      filter(LBTEST %in% c('Alanine Aminotransferase', 'Hemoglobin', 'Platelet'))%>% 
+      filter(VISITNUM %% 1 == 0) %>% 
+      filter(VISITNUM %in% sort(unique(VISITNUM))[1:3])%>%
+      pivot_wider(
+        id_cols = USUBJID,
+        names_from = c(VISITNUM, LBTEST),
+        values_from = LBORRES,
+        names_glue = "V{VISITNUM}_{LBTEST}"
+    )
+  
+
+```
+
+В датасете оставленны только три первых визита, где номер визита является целым числом. Данные визиты имеют нумирацию 1, 3, 4. Данные биохимии собирались не на всех визитах, один пациент имеет записи в визитах 1 и 3. Остальные пациенты - в визитах 1 и 4.
+
+\newpage 
+
+# 2. Объединение данных
+
+1) Соедините `dm`, `vs` и `lb` (функции `*_join()`) в датасет data. Необходимо, чтобы в `data` были только те субъекты, которые есть и в `dm` и в`vs`;
+
+2) Наблюдения, имеющиеся в `dm`, `vs` или `lb`, но не вошедшие в `data`, сохраните в датасет `extra`.
+
+```{r}
+data <- dm %>%
+  inner_join(vs, by = "USUBJID") %>%
+  inner_join(lb, by = "USUBJID")
+
+
+all_ids <- union(union(dm$USUBJID, vs$USUBJID), lb$USUBJID)
+data_ids <- unique(data$USUBJID)
+
+extra_ids <- setdiff(all_ids, data_ids)
+
+extra <- bind_rows(dm, vs, lb) %>%
+  filter(USUBJID %in% extra_ids)
+
+total_ids <- length(unique(all_ids))
+
+
+tibble(
+  `Датасет` = c("data", "extra"),
+  `Количество наблюдений` = c(nrow(data), nrow(extra)),
+  `Количество переменных` = c(ncol(data), ncol(extra)),
+  `Доля наблюдений от всех, %` = c(
+    round(nrow(data) / total_ids * 100, 1),
+    round(nrow(extra) / total_ids * 100, 1)
+  )
+) %>%
+  knitr::kable(
+    caption = "Размеры объединённого и дополнительного датасетов"
+  )
+
+
+```
+
+\newpage 
+
+# 3. Дальнейшая очистка данных
+
+1) Приведите переменные к нужному типу (numeric, factor или character). Если вы видите предупреждение "в результате преобразования созданы NA", лучше попытаться понять в чём причина;
+
+2) Выведите общее описание данных.
+
+```{r}
+
+num_cols <- intersect(
+  names(data),
+  c("V1_Alanine Aminotransferase", "V4_Alanine Aminotransferase",
+    "V1_Hemoglobin", "V4_Hemoglobin", "V3_Hemoglobin",
+    "V1_Platelet", "V4_Platelet", "V3_Platelet")
+)
+
+# Changing formats of the variables
+data <- data %>%
+  mutate(across(all_of(num_cols),
+                ~ suppressWarnings(as.numeric(gsub(",", ".", trimws(.)))))) %>%
+  mutate(
+    USUBJID = as.factor(USUBJID),
+    SEX     = as.factor(SEX),
+    RACE    = as.factor(RACE),
+    ETHNIC  = as.factor(ETHNIC),
+    ACTARM  = as.factor(ACTARM)
+  )
+
+summary(data)
+
+
+########################################################
+```
+
+<br>
+<br>
+<br>
+
+3) Отсортируйте данные по убыванию возраста и в алфавитном порядке для группы терапии (`ACTARM`);
+
+4) Создайте новую переменную `NUM` типа `character`, которая будет содержать номер строки, но нумерация должна быть отдельной для разных групп терапии (`ACTARM`). То есть самые старшие люди в каждой группе терапии будут иметь `NUM` = "1";
+
+5) Сохраните в файл outliers.csv субъектов, которые являются выбросами (например, по правилу трёх сигм) — это необязательное задание со звёздочкой;
+
+6) Заполните пропущенные значения для переменной `V1_WEIGHT` значением самого старшего человека в соответствующей группе терапии;
+
+7) Присвойте получившийся датасет переменной "cleaned_data";
+
+Количество пациентов аутлаеров по весу:
+```{r}
+
+data_sorted <- data %>%
+  arrange(ACTARM, desc(AGE), USUBJID) %>%
+  group_by(ACTARM) %>%
+  mutate(NUM = as.character(row_number())) %>%
+  ungroup()
+
+# 2. Поиск аутлаеров по массе тела (z > 3)
+outliers <- data_sorted %>%
+  group_by(ACTARM) %>%
+  mutate(
+    mu = mean(V1_WEIGHT, na.rm = TRUE),
+    sd = sd(V1_WEIGHT, na.rm = TRUE),
+    z  = (V1_WEIGHT - mu) / sd
+  ) %>%
+  filter(!is.na(V1_WEIGHT), is.finite(z), abs(z) > 3) %>%
+  ungroup() %>%
+  select(USUBJID, ACTARM, AGE, V1_WEIGHT, z) %>%
+  arrange(ACTARM, desc(abs(z)))
+
+# 3. Сохраняем найденных аутлаеров в CSV
+write.csv(outliers, "outliers.csv", row.names = FALSE)
+
+# 4. Считаем их количество
+n_outliers_total <- outliers %>% distinct(USUBJID) %>% nrow()
+
+outliers_by_arm <- outliers %>%
+  distinct(ACTARM, USUBJID) %>%
+  count(ACTARM, name = "Пациентов-аутлаеров")
+
+# 5. Создаём список ID аутлаеров
+outlier_ids <- outliers %>% distinct(USUBJID)
+
+# 6. Удаляем аутлаеров из данных
+cleaned_data <- data_sorted %>%
+  anti_join(outlier_ids, by = "USUBJID")
+
+# 7. Выводим результаты
+tibble(
+  `Всего пациентов-аутлаеров` = n_outliers_total,
+  `Всего пациентов после очистки` = n_distinct(cleaned_data$USUBJID)
+) %>%
+  kable(caption = "Количество пациентов до и после исключения аутлаеров")
+
+outliers_by_arm %>%
+  kable(caption = "Пациенты-аутлаеры по группам рандомизации")
+
+```
+
+***Ответ:*** В полученном датасете нет аутлаеров по весу.
+<br>
+<br>
+<br>
+
+8) Сколько переменных и случаев в cleaned_data?
+
+9) Сколько всего переменных с пропущенными значениями в данных и сколько пропущенных точек в каждой такой переменной?
+
+
+```{r}
+dim(cleaned_data)
+
+na_summary <- cleaned_data %>%
+  summarise(across(everything(), ~ sum(is.na(.)))) %>%
+  pivot_longer(everything(), names_to = "variable", values_to = "n_missing") %>%
+  filter(n_missing > 0) %>%
+  mutate(pct_missing = n_missing / nrow(cleaned_data) * 100) %>%
+  arrange(desc(n_missing))
+
+
+n_rows <- nrow(cleaned_data)
+n_cols <- ncol(cleaned_data)
+
+tibble(
+  `Количество наблюдений (строк)` = n_rows,
+  `Количество переменных (столбцов)` = n_cols
+) %>%
+  kable(caption = "Общая размерность датасета `cleaned_data`")
+
+######
+
+na_summary <- cleaned_data %>%
+  summarise(across(everything(), ~ sum(is.na(.)))) %>%
+  pivot_longer(
+    everything(),
+    names_to = "Переменная",
+    values_to = "Количество пропусков"
+  ) %>%
+  filter(`Количество пропусков` > 0) %>%
+  mutate(
+    `Доля пропусков, %` = round(`Количество пропусков` / nrow(cleaned_data) * 100, 2)
+  ) %>%
+  arrange(desc(`Количество пропусков`)) %>%
+  as_tibble()
+
+na_summary
+
+
+#######
+
+na_summary <- cleaned_data %>%
+  summarise(across(everything(), ~ sum(is.na(.)))) %>%
+  pivot_longer(
+    everything(),
+    names_to = "Переменная",
+    values_to = "Количество пропусков"
+  ) %>%
+  filter(`Количество пропусков` > 0) %>%
+  mutate(
+    `Доля пропусков, %` = round(`Количество пропусков` / nrow(cleaned_data) * 100, 2)
+  ) %>%
+  arrange(desc(`Количество пропусков`)) %>%
+  as_tibble()
+
+na_summary
+#######
+n_vars_with_na <- nrow(na_summary)
+cat(paste0(
+  "**Количество переменных с пропущенными значениями:** ", n_vars_with_na,
+  " (из ", n_cols, ")\n\n"
+))
+#######
+
+na_summary %>%
+  kable(caption = "Переменные с пропущенными значениями в датасете `cleaned_data`")
+```
+
+\newpage 
+
+
+
+# 4. Описательные статистики
+
+## 4.1. Количественные переменные
+
+- Создайте переменную `MEAN`, содержащую среднее значение показателя за три визита для каждого субъекта (может пригодиться функция `c_across`). 
+*Например, если на визитах 1,2,3 показатель был равен, соответственно, 2,6,4, MEAN для данного пациента будет равным 4, а если на всех 3-ёх визитах показатель NA, MEAN должен быть равным NA*;
+
+```{r}
+# Mean for Hemoglobin
+cleaned_data <- cleaned_data %>%
+  rowwise() %>%
+  mutate(
+    MEAN_Hemoglobin = {
+      vals <- c_across(c(V1_Hemoglobin, V3_Hemoglobin, V4_Hemoglobin))
+      if (all(is.na(vals))) NA_real_ else mean(vals, na.rm = TRUE)
+    }
+  ) %>%
+  ungroup()
+
+# Mean for Platelet
+cleaned_data <- cleaned_data %>%
+  rowwise() %>%
+  mutate(
+    MEAN_Platelet = {
+      vals <- c_across(c(V1_Platelet, V3_Platelet, V4_Platelet))
+      if (all(is.na(vals))) NA_real_ else mean(vals, na.rm = TRUE)
+    }
+  ) %>%
+  ungroup()
+
+# Mean for Alanine_Aminotransferase
+cleaned_data <- cleaned_data %>%
+  rowwise() %>%
+  mutate(
+    MEAN_Alanine_Aminotransferase = {
+      vals <- c_across(c('V1_Alanine Aminotransferase', 'V4_Alanine Aminotransferase'))
+      if (all(is.na(vals))) NA_real_ else mean(vals, na.rm = TRUE)
+    }
+  ) %>%
+  ungroup()
+
+```
+
+<br>
+<br>
+<br>
+
+1) Рассчитайте для всех количественных переменных для каждой группы терапии:
+
+1.1) Количество непропущенных значений;
+
+1.2) Количество пропущенных значений;
+
+1.3) Среднее;
+
+1.4) Медиану;
+
+1.5) Стандартное отклонение;
+
+1.6) 25% квантиль и 75% квантиль;
+
+1.7) Интерквартильный размах;
+
+1.8) Минимум;
+
+1.9) Максимум;
+
+```{r}
+
+library(dplyr)
+library(tidyr)
+library(flextable)
+library(forcats)
+
+
+statistics <- list(
+      `_Количество значений` = ~length(.x) %>% as.character(),
+      `_Количество пропущенных значений` = ~sum(is.na(.x)) %>% as.character(),
+      `_Среднее` = ~ifelse(sum(!is.na(.x)) == 0, "Н/П*", mean(.x, na.rm = TRUE) %>% round(2) %>% as.character()),
+      `_Медиана` = ~ifelse(sum(!is.na(.x)) == 0, "Н/П*", median(.x, na.rm = TRUE) %>% round(2) %>% as.character()),
+      `_Станд. отклон.` = ~ifelse(sum(!is.na(.x)) < 3, "Н/П*", sd(.x, na.rm = TRUE) %>% round(2) %>% as.character()),
+      `_25% квантиль и 75% квантиль` = ~ifelse(sum(!is.na(.x)) == 0, "Н/П*", paste0(quantile(.x, 0.25, na.rm = TRUE) %>% round(2), " и ", quantile(.x, 0.75, na.rm = TRUE) %>% round(2))),
+      `_Интерквартильный размах` = ~ifelse(sum(!is.na(.x)) == 0, "Н/П*",
+IQR(.x, na.rm = TRUE) %>% round(2) %>% as.character()),
+      `_Минимум` = ~ifelse(sum(!is.na(.x)) == 0, "Н/П*",
+  min(.x, na.rm = TRUE) %>% round(2) %>% as.character()),
+      `_Максимум` = ~ifelse(sum(!is.na(.x)) == 0, "Н/П*",
+  max(.x, na.rm = TRUE) %>% round(2) %>% as.character()),
+      `_95% ДИ для среднего` = ~ifelse(sum(!is.na(.x)) < 3, "Н/П*", paste0((mean(.x, na.rm = TRUE) - qt(0.975, df = length(.x) - 1)*sd(.x, na.rm = TRUE)/sqrt(length(.x))) %>% round(2), " - ", (mean(.x, na.rm = TRUE) + qt(0.975, df = length(.x) - 1)*sd(.x, na.rm = TRUE)/sqrt(length(.x))) %>% round(2)))
+
+                                  
+)
+
+
+
+
+cleaned_data <- cleaned_data %>%
+  rename(
+    "Идентификатор участника" = USUBJID,
+    "Возраст" = AGE,
+    "Пол" = SEX,
+    "Раса" = RACE,
+    "Этническая принадлежность" = ETHNIC,
+    "Группа рандомизации" = ACTARM,
+    "Рост (дюймы)" = V1_HEIGHT,
+    "Вес (фунты)" = V1_WEIGHT,
+    "АЛТ (Визит 1)" = `V1_Alanine Aminotransferase`,
+    "АЛТ (Визит 4)" = `V4_Alanine Aminotransferase`,
+    "Гемоглобин (Визит 1)" = V1_Hemoglobin,
+    "Гемоглобин (Визит 4)" = V4_Hemoglobin,
+    "Тромбоциты (Визит 1)" = V1_Platelet,
+    "Тромбоциты (Визит 4)" = V4_Platelet,
+    "Гемоглобин (Визит 3)" = V3_Hemoglobin,
+    "Тромбоциты (Визит 3)" = V3_Platelet,
+    "Номер в группе" = NUM,
+    "Средний гемоглобин" = MEAN_Hemoglobin,
+    "Средние тромбоциты" = MEAN_Platelet,
+    "Средний АЛТ" = MEAN_Alanine_Aminotransferase
+  )
+
+
+cleaned_data %>%
+  select(`Группа рандомизации`, where(is.numeric)) %>%
+  group_by(`Группа рандомизации`) %>%
+  summarize(
+    across(
+      where(is.numeric) & !any_of("id"),
+      statistics,
+      .names = "{.col}_{.fn}"
+    ),
+    .groups = "drop"
+  ) %>%
+  pivot_longer(-`Группа рандомизации`) %>%
+  separate(name, into = c("Показатель", "Статистика"), sep = "__") %>%
+  mutate(
+    `Группа рандомизации` = factor(
+      `Группа рандомизации`,
+      levels = c("Placebo", "Xanomeline Low Dose"),
+      labels = c("Плацебо", "Низкая доза KarXT")
+    )
+  ) %>%
+  rename("Значение" = value) %>%
+  flextable() %>%
+  merge_v(j = c("Группа рандомизации", "Показатель")) %>%
+  autofit()
+
+
+
+
+
+
+```
+
+<br>
+<br>
+<br>
+
+## 4.2. Категориальные переменные
+
+1) Рассчитайте для всех категориальных переменных для каждой группы терапии:
+
+1.1) Абсолютное количество субъектов;
+
+1.2) Относительное количество по группе.
+
+```{r}
+
+
+cleaned_data %>%
+  mutate(
+    `Группа рандомизации` = factor(
+      `Группа рандомизации`,
+      levels = c("Placebo", "Xanomeline Low Dose"),
+      labels = c("Плацебо", "Низкая доза KarXT")
+    ),
+    `Пол` = fct_recode(as.factor(`Пол`),
+                       "Женский" = "F",
+                       "Мужской" = "M"),
+    `Раса` = fct_recode(as.factor(`Раса`),
+                        "Белая" = "WHITE",
+                        "Азиатская" = "ASIAN",
+                        "Чёрная или афроамериканская" = "BLACK OR AFRICAN AMERICAN",
+                        "Другая" = "OTHER"),
+    `Этническая принадлежность` = fct_recode(as.factor(`Этническая принадлежность`),
+                        "Не латиноамериканец / не испанец" = "NOT HISPANIC OR LATINO",
+                        "Латиноамериканец / испанец" = "HISPANIC OR LATINO")
+  ) %>%
+  select(`Группа рандомизации`, `Пол`, `Раса`, `Этническая принадлежность`) %>%
+  pivot_longer(
+    cols = c(`Пол`, `Раса`, `Этническая принадлежность`),
+    names_to = "Показатель",
+    values_to = "Уровень"
+  ) %>%
+  mutate(Уровень = fct_explicit_na(as.factor(Уровень), na_level = "Пропущено")) %>%
+  count(`Группа рандомизации`, Показатель, Уровень,
+        name = "Абсолютное количество") %>%
+  group_by(`Группа рандомизации`, Показатель) %>%
+  mutate(`Относительное количество по группе, %` =
+           round(100 * `Абсолютное количество` / sum(`Абсолютное количество`), 1)) %>%
+  ungroup() %>%
+  arrange(`Группа рандомизации`, Показатель, desc(`Абсолютное количество`)) %>%
+  flextable() %>%
+  merge_v(j = c("Группа рандомизации", "Показатель")) %>%
+  set_table_properties(width = .9, layout = "autofit") %>%  # ⬅️ ключевая строка
+  autofit()
+```
+
+<br>
+<br>
+<br>
+
+# 5. Визуализация
+
+## 5.1. Количественные переменные
+
+1) Для каждой количественной переменной сделайте боксплоты по группам терапии. Расположите их либо на отдельных рисунках, либо на одном, но читаемо;
+
+2) Наложите на боксплоты beeplots - задание со звёздочкой;
+
+3) Раскрасьте боксплоты с помощью библиотеки RColorBrewer.
+
+
+```{r, fig.width=20, fig.height = 20, warning=FALSE}
+
+cleaned_data %>%
+  slice(1:100) %>%
+  # оставляем группу и все числовые показатели
+  select(`Группа рандомизации`, where(is.numeric)) %>%
+  # русские уровни группы (если ещё не переведено)
+  mutate(
+    `Группа рандомизации` = forcats::fct_recode(
+      as.factor(`Группа рандомизации`),
+      "Плацебо" = "Placebo",
+      "Низкая доза KarXT" = "Xanomeline Low Dose"
+    )
+  ) %>%
+  # длинный формат вместо melt()
+  pivot_longer(
+    cols = -`Группа рандомизации`,
+    names_to = "Показатель",
+    values_to = "Значение"
+  ) %>%
+  ggplot(aes(x = `Группа рандомизации`, y = Значение, fill = `Группа рандомизации`)) +
+  geom_boxplot(outlier.shape = NA, show.legend = FALSE) +
+  scale_fill_brewer(palette = "YlOrRd") +
+  labs(x = "Рандомизация", y = "Значение") +
+  facet_wrap(vars(Показатель), scales = "free_y") +
+  theme_bw()
+
+```
+
+## 5.2. Категориальные переменные
+
+1) Сделайте подходящие визуализации категориальных переменных. Обоснуйте, почему выбрали именно этот тип.
+
+```{r, fig.width=40, fig.height = 26, warning=FALSE}
+
+cleaned_data %>%
+  select(`Идентификатор участника`, `Группа рандомизации`, `Пол`, `Раса`, `Этническая принадлежность`) %>%
+  mutate(
+    `Группа рандомизации` = factor(
+      `Группа рандомизации`,
+      levels = c("Placebo", "Xanomeline Low Dose"),
+      labels = c("Плацебо", "Низкая доза KarXT")
+    ),
+    `Пол` = fct_recode(as.factor(`Пол`),
+                       "Женский" = "F",
+                       "Мужской" = "M"),
+    `Раса` = fct_recode(as.factor(`Раса`),
+                        "Белая" = "WHITE",
+                        "Азиатская" = "ASIAN",
+                        "Чёрная или афроамериканская" = "BLACK OR AFRICAN AMERICAN",
+                        "Другая" = "OTHER"),
+    `Этническая принадлежность` = fct_recode(as.factor(`Этническая принадлежность`),
+                        "Не латиноамериканец / не испанец" = "NOT HISPANIC OR LATINO",
+                        "Латиноамериканец / испанец" = "HISPANIC OR LATINO")
+  ) %>%
+  pivot_longer(
+    cols = c(`Пол`, `Раса`, `Этническая принадлежность`),
+    names_to = "Показатель",
+    values_to = "Категория"
+  ) %>%
+  mutate(Категория = fct_explicit_na(as.factor(Категория), na_level = "Пропущено")) %>%
+  ggplot() +
+  geom_bar(
+    aes(x = fct_infreq(`Группа рандомизации`), fill = Категория),
+    position = "fill"
+  ) +
+  scale_y_continuous(labels = scales::percent_format(accuracy = 1)) +
+  scale_x_discrete(name = "Группа рандомизации") +
+  labs(
+    y = "Доля",
+    title = "Пропорции категориальных переменных",
+    subtitle = "в зависимости от группы рандомизации"
+  ) +
+  facet_wrap(vars(Показатель)) +
+  guides(fill = guide_legend(title = "Категории")) +
+  theme_classic(base_size = 26) +   # базовый размер всех шрифтов
+  theme(
+    axis.text = element_text(size = 24),
+    axis.title = element_text(size = 26, face = "bold"),
+    legend.text = element_text(size = 23),
+    legend.title = element_text(size = 24, face = "bold"),
+    strip.text = element_text(size = 25, face = "bold"),
+    plot.title = element_text(size = 28, face = "bold", hjust = 0.5),
+    plot.subtitle = element_text(size = 24, hjust = 0.5)
+  )
+
+
+
+
+```
+
